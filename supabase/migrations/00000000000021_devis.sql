@@ -92,6 +92,8 @@ create trigger trg_numero_devis_insert
 before insert on public.devis
 for each row execute function public.fn_attribuer_numero_devis();
 
+-- NB : corrigé par la migration 22 — l'écoute limitée à `statut` laissait
+-- l'app effacer un numéro déjà attribué en renvoyant la ligne entière.
 drop trigger if exists trg_numero_devis_update on public.devis;
 create trigger trg_numero_devis_update
 before update of statut on public.devis
