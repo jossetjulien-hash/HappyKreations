@@ -2,13 +2,14 @@ import SwiftUI
 import CoreSpotlight
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case dashboard, commandes, inbox, agenda, stock, recettes, fournisseurs, clients, stats, codesPromo, temoignages, reglages
+    case dashboard, commandes, devis, inbox, agenda, stock, recettes, fournisseurs, clients, stats, codesPromo, temoignages, reglages
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .dashboard:    return "Tableau de bord"
         case .commandes:    return "Commandes"
+        case .devis:        return "Devis"
         case .inbox:        return "Boîte de réception"
         case .agenda:       return "Agenda"
         case .stock:        return "Stock"
@@ -26,6 +27,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .dashboard:    return "rectangle.3.group"
         case .commandes:    return "list.bullet.rectangle"
+        case .devis:        return "doc.text"
         case .inbox:        return "tray.and.arrow.down"
         case .agenda:       return "calendar"
         case .stock:        return "shippingbox"
@@ -120,14 +122,15 @@ struct RootView: View {
         #endif
     }
 
-    private let primaryTabs: [AppSection] = [.dashboard, .commandes, .inbox, .agenda]
-    private let secondaryTabs: [AppSection] = [.stock, .recettes, .fournisseurs, .clients, .stats, .codesPromo, .temoignages, .reglages]
+    private let primaryTabs: [AppSection] = [.dashboard, .commandes, .devis, .agenda]
+    private let secondaryTabs: [AppSection] = [.inbox, .stock, .recettes, .fournisseurs, .clients, .stats, .codesPromo, .temoignages, .reglages]
 
     @ViewBuilder
     private func sectionView(_ section: AppSection) -> some View {
         switch section {
         case .dashboard:    DashboardView(selection: $selection)
         case .commandes:    CommandesListView()
+        case .devis:        DevisListView()
         case .inbox:        InboxView()
         case .agenda:       AgendaView()
         case .stock:        MatieresListView()

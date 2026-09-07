@@ -73,6 +73,24 @@ struct Repository {
             .execute().value
     }
 
+    func lignes(forDevis id: UUID) async throws -> [DevisLigne] {
+        try await client.from("devis_ligne").select()
+            .eq("devis_id", value: id)
+            .execute().value
+    }
+
+    /// Convertit un devis en commande côté serveur (fonction SQL atomique :
+    /// soit la commande et toutes ses lignes existent, soit rien).
+    /// Renvoie l'identifiant de la commande créée.
+    func convertirDevisEnCommande(_ devisId: UUID) async throws -> UUID {
+        struct Params: Encodable { let p_devis_id: String }
+        let id: UUID = try await client
+            .rpc("fn_convertir_devis_en_commande",
+                 params: Params(p_devis_id: devisId.uuidString.lowercased()))
+            .execute().value
+        return id
+    }
+
     func evenements(forCommande id: UUID) async throws -> [CommandeEvenement] {
         try await client.from("commande_evenement").select()
             .eq("commande_id", value: id)

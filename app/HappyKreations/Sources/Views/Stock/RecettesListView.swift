@@ -56,6 +56,8 @@ struct RecetteEditView: View {
     @State private var errorText: String?
     @State private var photoItem: PhotosPickerItem?
     @State private var photoUploading = false
+    @State private var devisDepuisProduit: Devis?
+    @State private var ligneInitialeDevis: DevisLigne?
 
     init(produitId: UUID, draft: Produit? = nil, isNew: Bool = false) {
         self.produitId = produitId
@@ -187,6 +189,17 @@ struct RecetteEditView: View {
                 } label: { Label("Ajouter une matière", systemImage: "plus") }
             }
             margeSection
+            if !isNew {
+                Section {
+                    Button {
+                        creerDevisDepuisProduit()
+                    } label: {
+                        Label("Créer un devis avec ce produit", systemImage: "doc.text.badge.plus")
+                    }
+                } footer: {
+                    Text("Ouvre un devis pré-rempli avec ce produit, sa quantité minimum et son prix. Tu choisis ensuite le client.")
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle(isNew ? "Nouveau produit" : draft.nom)
@@ -206,9 +219,27 @@ struct RecetteEditView: View {
                 }
             }
         }
+        .sheet(item: $devisDepuisProduit) { d in
+            NavigationStack {
+                DevisEditView(devisId: d.id, draft: d, isNew: true,
+                              lignesInitiales: ligneInitialeDevis.map { [$0] } ?? [])
+            }
+        }
         .alert("Erreur", isPresented: .init(get: { errorText != nil }, set: { _ in errorText = nil })) {
             Button("OK", role: .cancel) {}
         } message: { Text(errorText ?? "") }
+    }
+
+    /// Ouvre un devis pré-rempli avec ce produit : quantité minimum imposée
+    /// si elle existe, prix courant du catalogue, premier parfum s'il y en a.
+    private func creerDevisDepuisProduit() {
+        let d = Devis.new()
+        ligneInitialeDevis = DevisLigne(
+            id: UUID(), devis_id: d.id, produit_id: draft.id,
+            quantite: max(1, draft.qte_min ?? 1),
+            prix_unitaire: draft.prix_vente,
+            declinaison: draft.declinaisons.first)
+        devisDepuisProduit = d
     }
 
     @ViewBuilder

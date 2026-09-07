@@ -36,6 +36,21 @@ enum CanalCommande: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum StatutDevis: String, Codable, CaseIterable, Identifiable {
+    case brouillon, envoye, accepte, refuse, expire
+    var id: String { rawValue }
+    var libelle: String {
+        switch self {
+        case .brouillon: return "Brouillon"
+        case .envoye:    return "Envoyé"
+        case .accepte:   return "Accepté"
+        case .refuse:    return "Refusé"
+        case .expire:    return "Expiré"
+        }
+    }
+    var ordre: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+}
+
 enum StatutCommande: String, Codable, CaseIterable, Identifiable {
     case brouillon, a_confirmer, confirmee, en_production, prete, livree, soldee, annulee
     var id: String { rawValue }

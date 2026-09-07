@@ -23,6 +23,7 @@ final class AppStore: ObservableObject {
     @Published var zonesLivraison: [ZoneLivraison] = []
     @Published var plagesBlocage: [PlageBlocage] = []
     @Published var categoriesProduit: [CategorieProduit] = []
+    @Published var devis: [Devis] = []
     @Published var config: [String: String] = [:]
 
     @Published var lastError: String?
@@ -70,7 +71,8 @@ final class AppStore: ObservableObject {
         async let zl: () = loadZonesLivraison()
         async let pb: () = loadPlagesBlocage()
         async let ca: () = loadCategoriesProduit()
-        _ = await (c, p, m, co, pa, f, b, k, cf, t, e, cp, av, zl, pb, ca)
+        async let dv: () = loadDevis()
+        _ = await (c, p, m, co, pa, f, b, k, cf, t, e, cp, av, zl, pb, ca, dv)
         // Indexation Spotlight des données fraîchement chargées.
         await SpotlightIndexer.reindex(store: self)
         // Pousse les retraits du jour vers le widget.
@@ -122,6 +124,14 @@ final class AppStore: ObservableObject {
                 PlageBlocage.self, from: "plage_blocage",
                 orderBy: "date_debut")
         } catch { lastError = "plage_blocage: \(error.localizedDescription)" }
+    }
+
+    func loadDevis() async {
+        do {
+            devis = try await repo.selectAll(
+                Devis.self, from: "devis",
+                orderBy: "date_devis", ascending: false)
+        } catch { lastError = "devis: \(error.localizedDescription)" }
     }
 
     func loadCategoriesProduit() async {

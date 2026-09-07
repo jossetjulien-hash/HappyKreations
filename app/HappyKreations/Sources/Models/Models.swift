@@ -452,6 +452,148 @@ struct CommandeLigne: Codable, Identifiable, Hashable {
     }
 }
 
+// MARK: - Devis
+
+/// Devis client, convertible en commande à l'acceptation.
+/// Porte les mêmes notions que Commande (remise, livraison) pour que la
+/// conversion soit un simple report, sans ressaisie.
+struct Devis: Codable, Identifiable, Hashable {
+    var id: UUID
+    /// Format D2026-001, attribué par la BDD au passage en « envoyé ».
+    var numero: String?
+    var client_id: UUID?
+    var statut: StatutDevis
+    var date_devis: Date
+    var date_validite: Date
+    var type_evenement: String?
+    var date_evenement: Date?
+    var notes: String?
+    var remise: Double?
+    var mode_remise: ModeRemise
+    var zone_livraison_id: UUID?
+    var frais_livraison: Double
+    var adresse_livraison: String?
+    var latitude: Double?
+    var longitude: Double?
+    var total: Double
+    /// Renseigné après conversion — trace la commande issue de ce devis.
+    var commande_id: UUID?
+    var envoye_at: Date?
+    var accepte_at: Date?
+    var created_at: Date?
+    var updated_at: Date?
+
+    /// Référence courte affichable avant l'attribution du numéro définitif.
+    var reference: String {
+        numero ?? "#" + String(id.uuidString.prefix(4)).uppercased()
+    }
+
+    /// Un devis envoyé dont la validité est dépassée : l'expiration réelle est
+    /// faite par un balayage quotidien côté serveur, mais l'app peut déjà le
+    /// signaler visuellement sans attendre.
+    var estPerime: Bool {
+        statut == .envoye && date_validite < Calendar.current.startOfDay(for: Date())
+    }
+
+    static func new() -> Devis {
+        let today = Calendar.current.startOfDay(for: Date())
+        return Devis(
+            id: UUID(), numero: nil, client_id: nil, statut: .brouillon,
+            date_devis: today,
+            date_validite: Calendar.current.date(byAdding: .day, value: 30, to: today) ?? today,
+            type_evenement: nil, date_evenement: nil, notes: nil, remise: nil,
+            mode_remise: .retrait, zone_livraison_id: nil, frais_livraison: 0,
+            adresse_livraison: nil, latitude: nil, longitude: nil,
+            total: 0, commande_id: nil)
+    }
+
+    init(id: UUID, numero: String?, client_id: UUID?, statut: StatutDevis,
+         date_devis: Date, date_validite: Date,
+         type_evenement: String?, date_evenement: Date?, notes: String?,
+         remise: Double?, mode_remise: ModeRemise, zone_livraison_id: UUID?,
+         frais_livraison: Double, adresse_livraison: String?,
+         latitude: Double?, longitude: Double?, total: Double,
+         commande_id: UUID?, envoye_at: Date? = nil, accepte_at: Date? = nil,
+         created_at: Date? = nil, updated_at: Date? = nil) {
+        self.id = id; self.numero = numero; self.client_id = client_id
+        self.statut = statut
+        self.date_devis = date_devis; self.date_validite = date_validite
+        self.type_evenement = type_evenement; self.date_evenement = date_evenement
+        self.notes = notes; self.remise = remise
+        self.mode_remise = mode_remise; self.zone_livraison_id = zone_livraison_id
+        self.frais_livraison = frais_livraison
+        self.adresse_livraison = adresse_livraison
+        self.latitude = latitude; self.longitude = longitude
+        self.total = total; self.commande_id = commande_id
+        self.envoye_at = envoye_at; self.accepte_at = accepte_at
+        self.created_at = created_at; self.updated_at = updated_at
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, numero, client_id, statut, date_devis, date_validite,
+             type_evenement, date_evenement, notes, remise,
+             mode_remise, zone_livraison_id, frais_livraison,
+             adresse_livraison, latitude, longitude, total,
+             commande_id, envoye_at, accepte_at, created_at, updated_at
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        numero = try c.decodeIfPresent(String.self, forKey: .numero)
+        client_id = try c.decodeIfPresent(UUID.self, forKey: .client_id)
+        statut = try c.decode(StatutDevis.self, forKey: .statut)
+        date_devis = try c.decode(Date.self, forKey: .date_devis)
+        date_validite = try c.decode(Date.self, forKey: .date_validite)
+        type_evenement = try c.decodeIfPresent(String.self, forKey: .type_evenement)
+        date_evenement = try c.decodeIfPresent(Date.self, forKey: .date_evenement)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        remise = c.decodeDoubleIfPresent(.remise)
+        mode_remise = try c.decodeIfPresent(ModeRemise.self, forKey: .mode_remise) ?? .retrait
+        zone_livraison_id = try c.decodeIfPresent(UUID.self, forKey: .zone_livraison_id)
+        frais_livraison = c.decodeDoubleIfPresent(.frais_livraison) ?? 0
+        adresse_livraison = try c.decodeIfPresent(String.self, forKey: .adresse_livraison)
+        latitude = c.decodeDoubleIfPresent(.latitude)
+        longitude = c.decodeDoubleIfPresent(.longitude)
+        total = c.decodeDoubleIfPresent(.total) ?? 0
+        commande_id = try c.decodeIfPresent(UUID.self, forKey: .commande_id)
+        envoye_at = try c.decodeIfPresent(Date.self, forKey: .envoye_at)
+        accepte_at = try c.decodeIfPresent(Date.self, forKey: .accepte_at)
+        created_at = try c.decodeIfPresent(Date.self, forKey: .created_at)
+        updated_at = try c.decodeIfPresent(Date.self, forKey: .updated_at)
+    }
+}
+
+struct DevisLigne: Codable, Identifiable, Hashable {
+    var id: UUID
+    var devis_id: UUID
+    var produit_id: UUID?
+    var quantite: Int
+    var prix_unitaire: Double
+    var declinaison: String?
+
+    init(id: UUID, devis_id: UUID, produit_id: UUID?, quantite: Int,
+         prix_unitaire: Double, declinaison: String?) {
+        self.id = id; self.devis_id = devis_id; self.produit_id = produit_id
+        self.quantite = quantite; self.prix_unitaire = prix_unitaire
+        self.declinaison = declinaison
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, devis_id, produit_id, quantite, prix_unitaire, declinaison
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        devis_id = try c.decode(UUID.self, forKey: .devis_id)
+        produit_id = try c.decodeIfPresent(UUID.self, forKey: .produit_id)
+        quantite = try c.decode(Int.self, forKey: .quantite)
+        prix_unitaire = try c.decodeDouble(.prix_unitaire)
+        declinaison = try c.decodeIfPresent(String.self, forKey: .declinaison)
+    }
+}
+
 struct Paiement: Codable, Identifiable, Hashable {
     var id: UUID
     var commande_id: UUID
