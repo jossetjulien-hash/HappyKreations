@@ -1,0 +1,154 @@
+name: Release Apple (iOS + macOS)
+
+# Déclenché par un tag de version (ex. v1.1.0) poussé sur GitHub, ou à la main
+# depuis l'onglet Actions pour un essai à blanc.
+#
+# IMPORTANT : le dépôt est PUBLIC. Ce workflow ne doit JAMAIS être déclenché par
+# pull_request (les secrets seraient exposés). Seuls tag et lancement manuel.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version à construire (ex. 1.1.0)"
+        required: true
+      upload:
+        description: "Envoyer à App Store Connect ? (décoché = essai à blanc : build + signature + export, sans envoi)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-apple
+  cancel-in-progress: false
+
+env:
+  TEAM_ID: YJ8T34YFZZ
+  SCHEME: HappyKreations
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            destination: "generic/platform=iOS"
+          - platform: macOS
+            destination: "generic/platform=macOS"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Résoudre version et mode
+        id: ctx
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_UPLOAD: ${{ inputs.upload }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            VERSION="${REF_NAME#v}"; UPLOAD=true
+          else
+            VERSION="$INPUT_VERSION"; UPLOAD="$INPUT_UPLOAD"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version invalide : '$VERSION' (attendu : 1.2.3)"; exit 1
+          fi
+          # Numéro de build unique et croissant (les builds TestFlight 1 à 5 existent déjà).
+          BUILD=$((GITHUB_RUN_NUMBER + 100))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD"     >> "$GITHUB_OUTPUT"
+          echo "upload=$UPLOAD"   >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION (build $BUILD) - envoi App Store Connect : $UPLOAD"
+
+      - name: Choisir le plus récent Xcode installé
+        run: |
+          set -euo pipefail
+          LATEST="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$LATEST" ]; then sudo xcode-select -s "$LATEST/Contents/Developer"; fi
+          xcodebuild -version
+          # Apple impose un SDK récent (Xcode 26+) pour les envois App Store Connect.
+          MAJOR="$(xcodebuild -version | awk 'NR==1{print $2}' | cut -d. -f1)"
+          if [ "${MAJOR:-0}" -lt 26 ]; then
+            echo "::warning::Xcode $MAJOR détecté : Apple peut refuser l'envoi (SDK 26 requis). Vérifier la version installée sur le runner."
+          fi
+
+      - name: Installer XcodeGen
+        run: brew install xcodegen
+
+      - name: Appliquer la version
+        run: |
+          chmod +x scripts/set-version.sh
+          scripts/set-version.sh "${{ steps.ctx.outputs.version }}" "${{ steps.ctx.outputs.build }}"
+
+      - name: Générer le projet Xcode
+        working-directory: app
+        run: xcodegen generate
+
+      - name: Installer la clé API App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Archiver (signature gérée par Apple via la clé API)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          DEST: ${{ matrix.destination }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project app/HappyKreations.xcodeproj \
+            -scheme "$SCHEME" \
+            -destination "$DEST" \
+            -archivePath "$RUNNER_TEMP/HK.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            -quiet
+
+      - name: Exporter et, si demandé, envoyer à App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          UPLOAD: ${{ steps.ctx.outputs.upload }}
+        run: |
+          set -euo pipefail
+          if [ "$UPLOAD" = "true" ]; then MODE=upload; else MODE=export; fi
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$MODE</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/HK.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Nettoyer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

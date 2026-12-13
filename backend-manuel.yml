@@ -1,0 +1,61 @@
+name: Backend Supabase (manuel)
+
+# Volontairement MANUEL : aucune migration ni fonction n'est poussée automatiquement
+# en production. Chaque action est lancée à la main depuis l'onglet Actions.
+#
+# - migrations-statut : liste l'état des migrations (lecture seule).
+# - fonctions         : déploie les Edge Functions (exige supabase/config.toml, voir docs).
+#
+# Les migrations SQL, elles, ne sont PAS appliquées par ce workflow : à faire à la main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action"
+        type: choice
+        required: true
+        options:
+          - migrations-statut
+          - fonctions
+
+env:
+  PROJECT_REF: mhbakgmqyegwyuzofzbf
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Lier le projet
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      - name: État des migrations (lecture seule)
+        if: inputs.action == 'migrations-statut'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase migration list
+
+      - name: Déployer les Edge Functions
+        if: inputs.action == 'fonctions'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Garde-fou : sans config.toml, le réglage verify_jwt de chaque fonction
+          # (webhooks Stripe/Resend, formulaire public) serait deviné et pourrait
+          # casser les paiements. On refuse de continuer.
+          if [ ! -f supabase/config.toml ]; then
+            echo "::error::supabase/config.toml absent : créer d'abord la config (verify_jwt par fonction). Voir docs/deploiement-et-mises-a-jour.md"
+            exit 1
+          fi
+          supabase functions deploy
