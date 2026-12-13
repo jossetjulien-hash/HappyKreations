@@ -101,6 +101,42 @@ jobs:
           echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           chmod 600 "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
 
+      - name: Vérifier la clé API (test rapide avant la construction)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          fail() { echo "::error::$1"; exit 1; }
+
+          [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ ]] || fail "ASC_KEY_ID doit faire exactement 10 caractères (majuscules et chiffres), sans espace ni retour à la ligne. Longueur reçue : ${#ASC_KEY_ID}"
+          [[ "$ASC_ISSUER_ID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || fail "ASC_ISSUER_ID n'a pas la forme attendue (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx). Longueur reçue : ${#ASC_ISSUER_ID}"
+          head -1 "$KEY" | grep -q "BEGIN PRIVATE KEY" || fail "ASC_KEY_P8_BASE64 ne se décode pas en clé privée .p8 valide"
+
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+          TOKEN="$("$RUNNER_TEMP/venv/bin/python" - "$KEY" <<'PY'
+          import os, sys, time, jwt
+          now = int(time.time())
+          print(jwt.encode(
+              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
+              open(sys.argv[1]).read(),
+              algorithm="ES256",
+              headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"},
+          ))
+          PY
+          )"
+
+          CODE="$(curl -s -o "$RUNNER_TEMP/asc.json" -w '%{http_code}' -H "Authorization: Bearer $TOKEN" 'https://api.appstoreconnect.apple.com/v1/apps?limit=1' || true)"
+          echo "Réponse de l'API App Store Connect : HTTP $CODE"
+          case "$CODE" in
+            200) echo "Clé acceptée par Apple." ;;
+            401) fail "Apple refuse la clé (401) : l'identifiant de clé, l'Issuer ID et le fichier .p8 ne forment pas un trio valide. Vérifier que la clé est dans l'onglet Clés d'équipe (pas Clés individuelles) et recopier l'Issuer ID." ;;
+            403) fail "Clé reconnue mais droits insuffisants (403) : donner le rôle Admin à la clé." ;;
+            *)   fail "Réponse inattendue d'Apple (HTTP $CODE) : $(head -c 300 "$RUNNER_TEMP/asc.json" 2>/dev/null)" ;;
+          esac
+
       - name: Archiver (signature gérée par Apple via la clé API)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
