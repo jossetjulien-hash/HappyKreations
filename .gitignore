@@ -46,3 +46,6 @@ app/HappyKreationsWidget/Info.plist
 # (bloc `entitlements: properties:`), comme les Info.plist.
 app/HappyKreations/HappyKreations.entitlements
 app/HappyKreationsWidget/HappyKreationsWidget.entitlements
+
+# Clés API Apple (ne jamais versionner)
+*.p8
