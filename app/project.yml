@@ -34,6 +34,9 @@ targets:
           - Caveat.ttf
         ATSApplicationFontsPath: "."
         ITSAppUsesNonExemptEncryption: false
+        # Obligatoire pour le Mac App Store (GENERATE_INFOPLIST_FILE est à NO :
+        # la clé INFOPLIST_KEY_… des réglages n'est donc pas appliquée).
+        LSApplicationCategoryType: public.app-category.productivity
         NSFaceIDUsageDescription: "Face ID est utilisé pour déverrouiller l'application HappyKreations rapidement."
         NSCalendarsFullAccessUsageDescription: "HappyKreations ajoute les retraits de commandes dans votre Calendrier Apple pour que vous les voyiez sur tous vos appareils."
         NSCalendarsUsageDescription: "HappyKreations ajoute les retraits de commandes dans votre Calendrier Apple pour que vous les voyiez sur tous vos appareils."
@@ -82,7 +85,8 @@ targets:
         com.apple.security.network.client: true
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.personal-information.calendars: true
-        com.apple.security.personal-information.reminders: true
+        # macOS : l'accès Rappels est couvert par « calendars » (la clé
+        # « reminders » est refusée par le Mac App Store).
         # Partage des données avec le widget (WidgetBridge écrit dans les
         # UserDefaults de ce groupe).
         com.apple.security.application-groups:
